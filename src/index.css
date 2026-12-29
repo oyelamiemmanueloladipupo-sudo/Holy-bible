@@ -1,0 +1,188 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --canvas: #FAF9F6;
+    --surface: #FFFFFF;
+    --surface-subtle: #F2EFE9;
+    --border-hairline: #E6E2D8;
+    --ink: #1C1917;
+    --ink-muted: #6B655D;
+    --accent: #263B59;
+    --accent-hover: #1C2D46;
+    --accent-contrast: #FFFFFF;
+    --ochre: #9A7432;
+    --ochre-soft: rgba(154, 116, 50, 0.12);
+    --highlight-bg: rgba(212, 175, 106, 0.24);
+  }
+
+  .sepia {
+    --canvas: #F4ECE0;
+    --surface: #FAF4EB;
+    --surface-subtle: #EAE0CF;
+    --border-hairline: #DCCEB8;
+    --ink: #342A1E;
+    --ink-muted: #72614B;
+    --accent: #5C4326;
+    --accent-hover: #47331C;
+    --accent-contrast: #FAF4EB;
+    --ochre: #8C6324;
+    --ochre-soft: rgba(140, 99, 36, 0.14);
+    --highlight-bg: rgba(196, 148, 68, 0.26);
+  }
+
+  .dark {
+    --canvas: #0F1115;
+    --surface: #171A21;
+    --surface-subtle: #1F232D;
+    --border-hairline: #2B303C;
+    --ink: #ECEAE4;
+    --ink-muted: #9A958B;
+    --accent: #D4AF6A;
+    --accent-hover: #E1C287;
+    --accent-contrast: #12151C;
+    --ochre: #D4AF6A;
+    --ochre-soft: rgba(212, 175, 106, 0.14);
+    --highlight-bg: rgba(212, 175, 106, 0.2);
+  }
+
+  html {
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--canvas);
+    color: var(--ink);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--canvas);
+    color: var(--ink);
+    min-height: 100vh;
+    transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  .dark body,
+  .dark p,
+  .dark span {
+    letter-spacing: 0.006em;
+  }
+}
+
+.font-scripture-serif {
+  font-family: "Lora", Georgia, "Times New Roman", serif;
+}
+
+.font-scripture-sans {
+  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.bg-canvas {
+  background-color: var(--canvas);
+}
+
+.bg-surface {
+  background-color: var(--surface);
+}
+
+.bg-surface-subtle {
+  background-color: var(--surface-subtle);
+}
+
+.border-hairline {
+  border-color: var(--border-hairline);
+}
+
+.text-ink {
+  color: var(--ink);
+}
+
+.text-ink-muted {
+  color: var(--ink-muted);
+}
+
+.bg-accent {
+  background-color: var(--accent);
+}
+
+.bg-accent:hover {
+  background-color: var(--accent-hover);
+}
+
+.text-accent {
+  color: var(--accent);
+}
+
+.text-accent-contrast {
+  color: var(--accent-contrast);
+}
+
+.text-ochre {
+  color: var(--ochre);
+}
+
+.bg-ochre-soft {
+  background-color: var(--ochre-soft);
+}
+
+.verse-active-bg {
+  background-color: var(--highlight-bg);
+}
+
+/* Safe area padding helper for notched phones */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Custom subtle range slider */
+input[type="range"].reader-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--border-hairline);
+  outline: none;
+}
+
+input[type="range"].reader-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--accent);
+  cursor: pointer;
+  border: 2px solid var(--surface);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+}
+
+input[type="range"].reader-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--accent);
+  cursor: pointer;
+  border: 2px solid var(--surface);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+}
+
+/* Hide scrollbars cleanly on horizontal chip bars */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

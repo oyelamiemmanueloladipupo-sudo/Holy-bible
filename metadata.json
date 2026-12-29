@@ -1,0 +1,6 @@
+{
+  "name": "Bíbélì KJV — Bilingual Bible Reader",
+  "description": "Offline-first King James Version and Yorùbá Bíbélì Mímọ́ reader with daily reading plans, full-text search, dual-language audio voices, customizable typography, home screen widgets, daily verse notifications, and Android APK packaging.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

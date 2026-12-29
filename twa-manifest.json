@@ -1,0 +1,26 @@
+{
+  "packageId": "com.emmanueltech.holybiblekjv",
+  "host": "ais-pre-xsgtb5ok4czmv3tmk6v3ex-787470686773.europe-west1.run.app",
+  "name": "Holy Bible KJV",
+  "launcherName": "Holy Bible",
+  "display": "standalone",
+  "themeColor": "#202F4C",
+  "navigationColor": "#202F4C",
+  "backgroundColor": "#202F4C",
+  "enableNotifications": true,
+  "startUrl": "/",
+  "iconUrl": "https://ais-pre-xsgtb5ok4czmv3tmk6v3ex-787470686773.europe-west1.run.app/pwa-512x512.png",
+  "maskableIconUrl": "https://ais-pre-xsgtb5ok4czmv3tmk6v3ex-787470686773.europe-west1.run.app/pwa-maskable-512x512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./android.keystore",
+    "alias": "holy-bible-kjv-key"
+  },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://ais-pre-xsgtb5ok4czmv3tmk6v3ex-787470686773.europe-west1.run.app/manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "orientation": "portrait",
+  "minSdkVersion": 21
+}

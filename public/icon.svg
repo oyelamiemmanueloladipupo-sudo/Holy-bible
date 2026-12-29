@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="108" fill="#1E2D45"/>
+  <rect x="28" y="28" width="456" height="456" rx="84" stroke="#D4AF6A" stroke-opacity="0.32" stroke-width="4"/>
+  <!-- Open Bible emblem -->
+  <path d="M256 172C222 146 172 138 124 148V346C172 336 222 344 256 370C290 344 340 336 388 346V148C340 138 290 146 256 172Z" fill="#FAF9F6" fill-opacity="0.08" stroke="#D4AF6A" stroke-width="14" stroke-linejoin="round"/>
+  <path d="M256 172V370" stroke="#D4AF6A" stroke-width="12" stroke-linecap="round"/>
+  <!-- Delicate cross rising from spine -->
+  <path d="M256 108V148" stroke="#D4AF6A" stroke-width="12" stroke-linecap="round"/>
+  <path d="M236 126H276" stroke="#D4AF6A" stroke-width="12" stroke-linecap="round"/>
+  <!-- Subtle page lines -->
+  <path d="M164 202C186 196 208 198 228 206" stroke="#FAF9F6" stroke-opacity="0.7" stroke-width="8" stroke-linecap="round"/>
+  <path d="M164 240C186 234 208 236 228 244" stroke="#FAF9F6" stroke-opacity="0.55" stroke-width="8" stroke-linecap="round"/>
+  <path d="M164 278C186 272 208 274 228 282" stroke="#FAF9F6" stroke-opacity="0.4" stroke-width="8" stroke-linecap="round"/>
+  <path d="M348 202C326 196 304 198 284 206" stroke="#FAF9F6" stroke-opacity="0.7" stroke-width="8" stroke-linecap="round"/>
+  <path d="M348 240C326 234 304 236 284 244" stroke="#FAF9F6" stroke-opacity="0.55" stroke-width="8" stroke-linecap="round"/>
+  <path d="M348 278C326 272 304 274 284 282" stroke="#FAF9F6" stroke-opacity="0.4" stroke-width="8" stroke-linecap="round"/>
+</svg>
