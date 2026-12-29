@@ -1,3 +1,4 @@
+
 name: Build Holy Bible KJV Release APK
 
 on:
@@ -16,55 +17,98 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # 1. Checkout repository
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # 2. Set up Node.js (without lockfile caching)
       - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
 
+      # 3. Set up Java
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '17'
 
+      # 4. Set up Android SDK
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install ImageMagick for Android launcher icons
+      # 5. Install ImageMagick
+      - name: Install ImageMagick
         run: |
-          sudo apt-get update -y
+          sudo apt-get update
           sudo apt-get install -y imagemagick
 
-      - name: Install dependencies and build web app
+      # 6. Install project dependencies
+      - name: Install dependencies
         run: |
-          npm ci || npm install
+          if [ ! -f package.json ]; then
+            echo "ERROR: package.json was not found in repository root."
+            exit 1
+          fi
+
+          npm install --no-audit --no-fund
+
+      # 7. Build web application
+      - name: Build web app
+        run: |
           npm run build
 
-      - name: Create Capacitor config & Android project
+      # 8. Configure Capacitor and Android
+      - name: Create Capacitor Android project
         run: |
           npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+
           node -e "const fs = require('fs'); fs.writeFileSync('capacitor.config.json', JSON.stringify({ appId: 'com.emmanueltech.holybiblekjv', appName: 'Holy Bible KJV', webDir: 'dist', server: { androidScheme: 'https' }, android: { backgroundColor: '#202F4C' } }, null, 2));"
-          rm -rf android
-          npx cap add android
+
+          if [ -d android ]; then
+            echo "Android folder already exists."
+          else
+            npx cap add android
+          fi
+
           npx cap sync android
 
-      - name: Apply Holy Bible KJV open Bible launcher icons
+      # 9. Apply launcher icons
+      - name: Apply Holy Bible KJV launcher icons
         run: |
           SRC="public/pwa-512x512.png"
           MASK="public/pwa-maskable-512x512.png"
           RES="android/app/src/main/res"
 
+          if [ ! -f "$SRC" ]; then
+            echo "ERROR: Main launcher icon not found: $SRC"
+            exit 1
+          fi
+
+          if [ ! -f "$MASK" ]; then
+            echo "ERROR: Maskable launcher icon not found: $MASK"
+            exit 1
+          fi
+
           generate_mipmap() {
             DIR="$RES/mipmap-$1"
             SIZE="$2"
+
             mkdir -p "$DIR"
-            convert "$SRC" -resize "${SIZE}x${SIZE}" "$DIR/ic_launcher.png"
-            convert "$SRC" -resize "${SIZE}x${SIZE}" \( +clone -threshold -1 -negate -fill white -draw "circle $((SIZE/2)),$((SIZE/2)) $((SIZE/2)),0" \) -alpha off -compose CopyOpacity -composite "$DIR/ic_launcher_round.png"
-            convert "$MASK" -resize "${SIZE}x${SIZE}" "$DIR/ic_launcher_foreground.png"
+
+            convert "$SRC" -resize "${SIZE}x${SIZE}!" \
+              "$DIR/ic_launcher.png"
+
+            convert "$SRC" -resize "${SIZE}x${SIZE}!" \
+              \( +clone -threshold -1 -negate \
+              -fill white \
+              -draw "circle $((SIZE/2)),$((SIZE/2)) $((SIZE/2)),0" \) \
+              -alpha off -compose CopyOpacity -composite \
+              "$DIR/ic_launcher_round.png"
+
+            convert "$MASK" -resize "${SIZE}x${SIZE}!" \
+              "$DIR/ic_launcher_foreground.png"
           }
 
           generate_mipmap mdpi 48
@@ -73,17 +117,23 @@ jobs:
           generate_mipmap xxhdpi 144
           generate_mipmap xxxhdpi 192
 
-          # Ensure adaptive icon background matches royal indigo #202F4C
-          if [ -f "$RES/values/ic_launcher_background.xml" ]; then
-            sed -i 's/#[0-9A-Fa-f]\{6\}/#202F4C/g' "$RES/values/ic_launcher_background.xml"
-          fi
+          mkdir -p "$RES/values"
 
-      - name: Build unsigned release APK with Gradle
+          cat > "$RES/values/ic_launcher_background.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#202F4C</color>
+          </resources>
+          EOF
+
+      # 10. Build release APK
+      - name: Build unsigned release APK
         run: |
           cd android
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
 
+      # 11. Prepare signing keystore
       - name: Prepare release keystore
         env:
           SECRET_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -92,14 +142,24 @@ jobs:
           SECRET_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           mkdir -p signing
+
           if [ -n "$SECRET_KEYSTORE_B64" ] && [ -n "$SECRET_STORE_PASS" ]; then
+
             echo "$SECRET_KEYSTORE_B64" | base64 -d > signing/release.keystore
+
             echo "STORE_PASS=$SECRET_STORE_PASS" >> "$GITHUB_ENV"
             echo "KEY_ALIAS=${SECRET_KEY_ALIAS:-holy-bible-kjv-key}" >> "$GITHUB_ENV"
             echo "KEY_PASS=${SECRET_KEY_PASS:-$SECRET_STORE_PASS}" >> "$GITHUB_ENV"
-            echo "Using repository signing keystore."
+
+            echo "Using existing release signing keystore."
+
           else
+
+            echo "WARNING: No saved signing keystore found."
+            echo "Generating a temporary release signing key."
+
             GEN_PASS=$(openssl rand -hex 16)
+
             keytool -genkeypair -v \
               -keystore signing/release.keystore \
               -alias holy-bible-kjv-key \
@@ -108,21 +168,31 @@ jobs:
               -validity 10000 \
               -storepass "$GEN_PASS" \
               -keypass "$GEN_PASS" \
-              -dname "CN=Holy Bible KJV, O=Emmanuel tech, C=NG"
+              -dname "CN=Holy Bible KJV, O=Emmanuel Tech, C=NG"
+
             echo "STORE_PASS=$GEN_PASS" >> "$GITHUB_ENV"
             echo "KEY_ALIAS=holy-bible-kjv-key" >> "$GITHUB_ENV"
             echo "KEY_PASS=$GEN_PASS" >> "$GITHUB_ENV"
-            echo "Generated fresh release signing keystore for installable APK."
+
           fi
 
-      - name: Zipalign and sign release APK (v1 + v2 + v3)
+      # 12. Align and sign APK
+      - name: Zipalign and sign release APK
         run: |
-          BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
+          BUILD_TOOLS_DIR=$(find "$ANDROID_HOME/build-tools" \
+            -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+
           UNSIGNED="android/app/build/outputs/apk/release/app-release-unsigned.apk"
           ALIGNED="signing/app-release-aligned.apk"
           SIGNED="signing/Holy-Bible-KJV-release-signed.apk"
 
+          if [ ! -f "$UNSIGNED" ]; then
+            echo "ERROR: Unsigned APK was not generated."
+            exit 1
+          fi
+
           "$BUILD_TOOLS_DIR/zipalign" -v -p 4 "$UNSIGNED" "$ALIGNED"
+
           "$BUILD_TOOLS_DIR/apksigner" sign \
             --ks signing/release.keystore \
             --ks-key-alias "$KEY_ALIAS" \
@@ -135,8 +205,11 @@ jobs:
             "$ALIGNED"
 
           "$BUILD_TOOLS_DIR/apksigner" verify --verbose "$SIGNED"
+
+          echo "APK signing successful!"
           ls -lh "$SIGNED"
 
+      # 13. Upload APK
       - name: Upload signed release APK artifact
         uses: actions/upload-artifact@v4
         with:
