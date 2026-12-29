@@ -17,74 +17,91 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # 1. Checkout project
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # 2. Node.js
       - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: '22'
 
+      # 3. Java
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
+      # 4. Android SDK
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
 
+      # 5. ImageMagick
       - name: Install ImageMagick
         run: |
           sudo apt-get update
           sudo apt-get install -y imagemagick
 
-      - name: Verify project configuration
+      # 6. Verify source files
+      - name: Verify project files
         run: |
           test -f package.json
           test -f vite.config.ts
           test -f index.html
-
-          echo "Checking project dependencies..."
-
-          node -e "
-          const p = require('./package.json');
-          console.log('React:', p.dependencies.react);
-          console.log('Vite:', p.dependencies.vite);
-          console.log('Esbuild:', p.devDependencies.esbuild);
-          "
-
-          echo "Checking application icons..."
-
+          test -f server.ts
           test -f public/pwa-512x512.png
           test -f public/pwa-maskable-512x512.png
 
+          echo "Project structure verified."
+
+      # 7. Install dependencies
       - name: Install project dependencies
         run: |
           npm install --no-audit --no-fund
 
-      - name: Verify dependency versions
+      # 8. Verify dependency compatibility
+      - name: Verify Vite and Esbuild
         run: |
           npm ls vite esbuild @vitejs/plugin-react --depth=0
 
-      - name: Build Holy Bible web application
+          node -e "
+          const e = require('esbuild/package.json');
+          const v = require('vite/package.json');
+
+          console.log('Vite version:', v.version);
+          console.log('Esbuild version:', e.version);
+
+          if (!e.version.startsWith('0.28.')) {
+            throw new Error('Expected Esbuild 0.28.x');
+          }
+          "
+
+      # 9. Build web application
+      - name: Build web application
         run: |
           npm run build
 
-          test -f dist/index.html
+          if [ ! -f dist/index.html ]; then
+            echo "ERROR: Vite did not generate dist/index.html"
+            exit 1
+          fi
 
           echo "Web application built successfully."
           du -sh dist
 
-      - name: Install Capacitor
+      # 10. Install compatible Capacitor version
+      - name: Install Capacitor 6
         run: |
           npm install --no-save --no-audit --no-fund \
-            @capacitor/core@7 \
-            @capacitor/cli@7 \
-            @capacitor/android@7
+            @capacitor/core@6 \
+            @capacitor/cli@6 \
+            @capacitor/android@6
 
+      # 11. Configure Capacitor
       - name: Create Capacitor configuration
         run: |
           node -e "
@@ -108,7 +125,8 @@ jobs:
           );
           "
 
-      - name: Create and synchronize Android project
+      # 12. Generate Android project
+      - name: Create Android project
         run: |
           if [ ! -d android ]; then
             npx cap add android
@@ -118,9 +136,10 @@ jobs:
 
           test -f android/gradlew
 
-          echo "Capacitor Android project ready."
+          echo "Android project ready."
 
-      - name: Apply application launcher icons
+      # 13. Generate launcher icons
+      - name: Generate Android launcher icons
         run: |
           SRC="public/pwa-512x512.png"
           MASK="public/pwa-maskable-512x512.png"
@@ -151,9 +170,10 @@ jobs:
           generate_icon xxhdpi 144
           generate_icon xxxhdpi 192
 
-          echo "Launcher icons applied."
+          echo "Application icons generated."
 
-      - name: Build Android release APK
+      # 14. Build Android APK
+      - name: Build unsigned release APK
         run: |
           cd android
 
@@ -161,19 +181,23 @@ jobs:
 
           ./gradlew assembleRelease --no-daemon
 
+      # 15. Verify APK
       - name: Verify unsigned APK
         run: |
           APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
 
           if [ ! -f "$APK" ]; then
-            echo "ERROR: Android release APK was not generated."
-            find android/app/build/outputs -type f
+            echo "ERROR: Release APK not found."
+
+            find android/app/build/outputs -type f || true
+
             exit 1
           fi
 
           ls -lh "$APK"
 
-      - name: Prepare signing keystore
+      # 16. Prepare signing key
+      - name: Prepare release keystore
         env:
           SECRET_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           SECRET_STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -223,15 +247,21 @@ jobs:
 
           fi
 
-      - name: Sign and align release APK
+      # 17. Align and sign APK
+      - name: Sign Android release APK
         run: |
           BUILD_TOOLS_DIR=$(find "$ANDROID_HOME/build-tools" \
             -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
 
-          test -n "$BUILD_TOOLS_DIR"
+          if [ -z "$BUILD_TOOLS_DIR" ]; then
+            echo "ERROR: Android build tools not found."
+            exit 1
+          fi
 
           UNSIGNED="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+
           ALIGNED="signing/app-release-aligned.apk"
+
           SIGNED="signing/Holy-Bible-KJV-release-signed.apk"
 
           "$BUILD_TOOLS_DIR/zipalign" \
@@ -250,10 +280,11 @@ jobs:
 
           "$BUILD_TOOLS_DIR/apksigner" verify --verbose "$SIGNED"
 
-          echo "Signed APK successfully created."
+          echo "Signed APK created successfully."
 
           ls -lh "$SIGNED"
 
+      # 18. Upload APK
       - name: Upload signed Android APK
         uses: actions/upload-artifact@v4
         with:
