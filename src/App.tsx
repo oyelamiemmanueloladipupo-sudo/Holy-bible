@@ -34,9 +34,7 @@ import {getDailyVerse} from './data/bundledChapters';
 import {UI_STRINGS} from './data/i18n';
 import {useOnlineStatus} from './hooks/usePWAInstall';
 import {
-  canOpenNativeVoiceSettings,
   fetchOrGetAudioStreamPlan,
-  openAndroidTtsSettings,
   prewarmSpeechEngine,
   speakWithNativeOrDevice,
   stopDeviceSpeech,
@@ -69,7 +67,6 @@ const DEFAULT_SETTINGS: ReaderSettings = {
   lineSpacing: 'comfortable',
   showVerseNumbers: true,
   voiceEn: 'Kore',
-  voiceYo: 'Kore',
   playbackSpeed: 1,
   notifications: {
     enabled: false,
@@ -165,14 +162,12 @@ export default function App() {
   const playTokenRef = useRef(0);
   const [playerVisible, setPlayerVisible] = useState(false);
   const [audioTitle, setAudioTitle] = useState('');
-  const [audioLang, setAudioLang] = useState<'en' | 'yo'>('en');
   const [isAudioLoading, setIsAudioLoading] = useState(false);
   const [isAudioPlaying, setIsAudioPlaying] = useState(false);
   const [audioProgress, setAudioProgress] = useState(0);
   const [audioSourceLabel, setAudioSourceLabel] = useState('Studio Voice');
   const [sleepMinutes, setSleepMinutes] = useState<number | null>(null);
   const [usingFallbackSpeech, setUsingFallbackSpeech] = useState(false);
-  const [missingYorubaPack, setMissingYorubaPack] = useState(false);
 
   const t = UI_STRINGS[settings.uiLanguage];
   const dailyVerse = useMemo(() => getDailyVerse(), []);
@@ -342,11 +337,10 @@ export default function App() {
     setAudioProgress(0);
   }, []);
 
-  // Play text in chosen language & voice with fast progressive start
+  // Play English KJV text in chosen voice with fast startup
   const playScriptureAudio = useCallback(
     async (opts: {
       text: string;
-      lang: 'en' | 'yo';
       title: string;
       cacheBookId: string;
       cacheChapter: number;
@@ -356,17 +350,14 @@ export default function App() {
       const token = playTokenRef.current;
       setPlayerVisible(true);
       setAudioTitle(opts.title);
-      setAudioLang(opts.lang);
       setIsAudioLoading(true);
       setAudioProgress(0);
 
-      const chosenVoice =
-        opts.voiceOverride || (opts.lang === 'yo' ? settings.voiceYo : settings.voiceEn);
+      const chosenVoice = opts.voiceOverride || settings.voiceEn;
 
       const plan = await fetchOrGetAudioStreamPlan({
         bookId: opts.cacheBookId,
         chapter: opts.cacheChapter,
-        language: opts.lang,
         voice: chosenVoice,
         text: opts.text,
       });
@@ -389,7 +380,6 @@ export default function App() {
           setIsAudioPlaying(true);
           await speakWithNativeOrDevice({
             text: opts.text,
-            language: opts.lang,
             rate: settings.playbackSpeed,
             onSource: (label) => {
               if (token === playTokenRef.current) setAudioSourceLabel(label);
@@ -399,9 +389,6 @@ export default function App() {
             },
             onEnd: () => {
               if (token === playTokenRef.current) setIsAudioPlaying(false);
-            },
-            onMissingYorubaPack: (missing) => {
-              if (token === playTokenRef.current) setMissingYorubaPack(missing);
             },
           });
           return;
@@ -419,7 +406,6 @@ export default function App() {
           if (token !== playTokenRef.current) return;
 
           if (!readyResult.url) {
-            // Fall back seamlessly to native/device voice for the remaining text
             const remaining = plan.chunks.slice(index).join(' ');
             if (!remaining.trim()) {
               setIsAudioPlaying(false);
@@ -430,7 +416,6 @@ export default function App() {
             setIsAudioPlaying(true);
             await speakWithNativeOrDevice({
               text: remaining,
-              language: opts.lang,
               rate: settings.playbackSpeed,
               onSource: (label) => {
                 if (token === playTokenRef.current) setAudioSourceLabel(label);
@@ -456,7 +441,6 @@ export default function App() {
           audio.src = readyResult.url;
           audio.playbackRate = settings.playbackSpeed;
 
-          // Prefetch the next chunk in the background while the current chunk plays
           if (index + 1 < totalChunks) {
             nextPrefetch = plan.fetchChunk(index + 1);
           } else {
@@ -489,7 +473,6 @@ export default function App() {
             }
           } catch {
             if (token === playTokenRef.current) {
-              // Fall back to device speech if autoplay/HTMLAudio fails
               playChunk(index, {url: null, source: 'fallback'});
             }
           }
@@ -505,7 +488,6 @@ export default function App() {
       setIsAudioPlaying(true);
       const started = await speakWithNativeOrDevice({
         text: opts.text,
-        language: opts.lang,
         rate: settings.playbackSpeed,
         onSource: (label) => {
           if (token === playTokenRef.current) setAudioSourceLabel(label);
@@ -516,15 +498,12 @@ export default function App() {
         onEnd: () => {
           if (token === playTokenRef.current) setIsAudioPlaying(false);
         },
-        onMissingYorubaPack: (missing) => {
-          if (token === playTokenRef.current) setMissingYorubaPack(missing);
-        },
       });
       if (!started && token === playTokenRef.current) {
         setIsAudioPlaying(false);
       }
     },
-    [settings.playbackSpeed, settings.voiceEn, settings.voiceYo, stopAudio]
+    [settings.playbackSpeed, settings.voiceEn, stopAudio]
   );
 
   // Sync speed changes live
@@ -549,29 +528,20 @@ export default function App() {
   }, [sleepMinutes, isAudioPlaying, stopAudio]);
 
   const handlePlayCurrentChapter = (
-    langOverride?: 'en' | 'yo',
     voiceOverride?: VoiceId,
     chapterOverride?: ChapterData | null
   ) => {
     const activeChapter = chapterOverride || chapterData;
     if (!activeChapter) return;
-    const targetLang: 'en' | 'yo' =
-      langOverride || (settings.language === 'yo' ? 'yo' : 'en');
-    const title =
-      targetLang === 'yo'
-        ? `${activeChapter.yoBookName} ${activeChapter.chapter}`
-        : `${activeChapter.bookName} ${activeChapter.chapter}`;
-    const hasYo = activeChapter.verses.some((v) => v.yo.trim().length > 0);
-    const effectiveLang = targetLang === 'yo' && !hasYo ? 'en' : targetLang;
-
+    const title = `${activeChapter.bookName} ${activeChapter.chapter}`;
     const text = activeChapter.verses
-      .map((v) => (effectiveLang === 'yo' ? v.yo : v.en))
+      .map((v) => v.en)
       .filter(Boolean)
       .join(' ');
+    if (!text) return;
 
     playScriptureAudio({
       text: `${title}. ${text}`,
-      lang: effectiveLang,
       title,
       cacheBookId: activeChapter.bookId,
       cacheChapter: activeChapter.chapter,
@@ -585,13 +555,13 @@ export default function App() {
         stopDeviceSpeech();
         setIsAudioPlaying(false);
       } else {
-        handlePlayCurrentChapter(audioLang);
+        handlePlayCurrentChapter();
       }
       return;
     }
     const audio = audioRef.current;
     if (!audio || !audio.src) {
-      handlePlayCurrentChapter(audioLang);
+      handlePlayCurrentChapter();
       return;
     }
     if (isAudioPlaying) {
@@ -754,7 +724,7 @@ export default function App() {
     {id: 'offline', label: t.navOffline, icon: HardDrive},
   ];
 
-  const activeVoice = audioLang === 'yo' ? settings.voiceYo : settings.voiceEn;
+  const activeVoice = settings.voiceEn;
 
   return (
     <div className="flex min-h-[100dvh] flex-col bg-canvas text-ink">
@@ -852,8 +822,7 @@ export default function App() {
                     type="button"
                     onClick={() =>
                       playScriptureAudio({
-                        text: settings.language === 'yo' ? dailyVerse.yo : dailyVerse.en,
-                        lang: settings.language === 'yo' ? 'yo' : 'en',
+                        text: dailyVerse.en,
                         title: `${dailyVerse.bookName} ${dailyVerse.chapter}:${dailyVerse.verse}`,
                         cacheBookId: dailyVerse.bookId,
                         cacheChapter: dailyVerse.chapter,
@@ -1157,23 +1126,23 @@ export default function App() {
                                 )}
                                 {copiedVerseNum === v.verse ? t.copied : 'Copy'}
                               </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  playScriptureAudio({
-                                    text:
-                                      settings.language === 'yo' && v.yo ? v.yo : v.en,
-                                    lang: settings.language === 'yo' && v.yo ? 'yo' : 'en',
-                                    title: `${chapterData.bookName} ${chapterData.chapter}:${v.verse}`,
-                                    cacheBookId: chapterData.bookId,
-                                    cacheChapter: chapterData.chapter,
-                                  })
-                                }
-                                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-surface px-3 text-xs font-medium text-ink shadow-xs hover:text-accent"
-                              >
-                                <Volume2 className="h-3.5 w-3.5" />
-                                {t.listenChapter}
-                              </button>
+                              {v.en && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    playScriptureAudio({
+                                      text: v.en,
+                                      title: `${chapterData.bookName} ${chapterData.chapter}:${v.verse}`,
+                                      cacheBookId: chapterData.bookId,
+                                      cacheChapter: chapterData.chapter,
+                                    })
+                                  }
+                                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-surface px-3 text-xs font-medium text-ink shadow-xs hover:text-accent"
+                                >
+                                  <Volume2 className="h-3.5 w-3.5" />
+                                  {t.listenChapter}
+                                </button>
+                              )}
                             </div>
                           )}
                         </div>
@@ -1238,10 +1207,9 @@ export default function App() {
           <WidgetsView
             uiLanguage={settings.uiLanguage}
             completedPlanDaysTotal={completedPlanDaysTotal}
-            onPlayVerse={(text, lang, ref) =>
+            onPlayVerse={(text, ref) =>
               playScriptureAudio({
                 text,
-                lang,
                 title: ref,
                 cacheBookId: 'widget',
                 cacheChapter: 1,
@@ -1271,16 +1239,10 @@ export default function App() {
       <AudioPlayerBar
         visible={playerVisible}
         title={audioTitle}
-        audioLang={audioLang}
-        onAudioLangChange={(lang) => {
-          setAudioLang(lang);
-          handlePlayCurrentChapter(lang);
-        }}
         voice={activeVoice}
         onVoiceChange={(voice) => {
-          if (audioLang === 'yo') updateSettings({voiceYo: voice});
-          else updateSettings({voiceEn: voice});
-          handlePlayCurrentChapter(audioLang, voice);
+          updateSettings({voiceEn: voice});
+          handlePlayCurrentChapter(voice);
         }}
         isPlaying={isAudioPlaying}
         isLoading={isAudioLoading}
@@ -1292,12 +1254,12 @@ export default function App() {
         onPlayToggle={handleAudioPlayToggle}
         onPrev={() => {
           goPrevChapter().then((nextData) => {
-            if (nextData) handlePlayCurrentChapter(audioLang, undefined, nextData);
+            if (nextData) handlePlayCurrentChapter(undefined, nextData);
           });
         }}
         onNext={() => {
           goNextChapter().then((nextData) => {
-            if (nextData) handlePlayCurrentChapter(audioLang, undefined, nextData);
+            if (nextData) handlePlayCurrentChapter(undefined, nextData);
           });
         }}
         onClose={() => {
@@ -1306,12 +1268,6 @@ export default function App() {
         }}
         uiLanguage={settings.uiLanguage}
         progressPct={audioProgress}
-        showYorubaPackButton={
-          audioLang === 'yo' && missingYorubaPack && canOpenNativeVoiceSettings()
-        }
-        onInstallYorubaVoice={() => {
-          openAndroidTtsSettings().catch(() => {});
-        }}
       />
 
       {/* Mobile Bottom Thumb Navigation (<= 64px height) */}

@@ -16,7 +16,7 @@ import type {UILanguage, WidgetSize, WidgetStyle} from '../types';
 interface WidgetsViewProps {
   uiLanguage: UILanguage;
   completedPlanDaysTotal: number;
-  onPlayVerse: (text: string, lang: 'en' | 'yo', ref: string) => void;
+  onPlayVerse: (text: string, ref: string) => void;
   onOpenChapter: (bookId: string, chapter: number) => void;
 }
 
@@ -177,24 +177,22 @@ export function WidgetsView({
                 {reference}
               </button>
 
-              <button
-                type="button"
-                onClick={() =>
-                  onPlayVerse(
-                    lang === 'yo' ? verse.yo : verse.en,
-                    lang === 'yo' ? 'yo' : 'en',
-                    reference
-                  )
-                }
-                aria-label="Listen to verse"
-                className={`flex h-8 w-8 items-center justify-center rounded-full ${
-                  style === 'ivory'
-                    ? 'bg-[#263B59] text-white'
-                    : 'bg-white/15 text-white hover:bg-white/25'
-                }`}
-              >
-                <Play className="h-3.5 w-3.5 translate-x-0.5 fill-current" />
-              </button>
+              {lang !== 'yo' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onPlayVerse(verse.en, `${verse.bookName} ${verse.chapter}:${verse.verse}`)
+                  }
+                  aria-label="Listen to verse in English"
+                  className={`flex h-8 w-8 items-center justify-center rounded-full ${
+                    style === 'ivory'
+                      ? 'bg-[#263B59] text-white'
+                      : 'bg-white/15 text-white hover:bg-white/25'
+                  }`}
+                >
+                  <Play className="h-3.5 w-3.5 translate-x-0.5 fill-current" />
+                </button>
+              )}
             </div>
 
             {size === 'large' && (

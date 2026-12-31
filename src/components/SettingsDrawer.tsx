@@ -260,47 +260,28 @@ export function SettingsDrawer({
             </button>
           </section>
 
-          {/* Dual-Language Audio Voices */}
+          {/* English Audio Voice */}
           <section className="space-y-4 border-t border-hairline pt-5">
             <div className="flex items-center gap-2 text-sm font-semibold text-ink">
               <Volume2 className="h-4 w-4 text-accent" />
               <span>{t.audioSettings}</span>
             </div>
 
-            <div className="space-y-3">
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-ink-muted">
-                  {t.voiceEn}
-                </label>
-                <select
-                  value={settings.voiceEn}
-                  onChange={(e) => onChange({voiceEn: e.target.value as VoiceId})}
-                  className="w-full rounded-xl border border-hairline bg-canvas px-3 py-2.5 text-sm text-ink focus:border-accent focus:outline-none"
-                >
-                  {VOICE_OPTIONS.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.name} — {v.toneEn}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-ink-muted">
-                  {t.voiceYo}
-                </label>
-                <select
-                  value={settings.voiceYo}
-                  onChange={(e) => onChange({voiceYo: e.target.value as VoiceId})}
-                  className="w-full rounded-xl border border-hairline bg-canvas px-3 py-2.5 text-sm text-ink focus:border-accent focus:outline-none"
-                >
-                  {VOICE_OPTIONS.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.name} — {v.toneYo}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-ink-muted">
+                {t.voiceEn}
+              </label>
+              <select
+                value={settings.voiceEn}
+                onChange={(e) => onChange({voiceEn: e.target.value as VoiceId})}
+                className="w-full rounded-xl border border-hairline bg-canvas px-3 py-2.5 text-sm text-ink focus:border-accent focus:outline-none"
+              >
+                {VOICE_OPTIONS.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.name} — {v.toneEn}
+                  </option>
+                ))}
+              </select>
             </div>
           </section>
 

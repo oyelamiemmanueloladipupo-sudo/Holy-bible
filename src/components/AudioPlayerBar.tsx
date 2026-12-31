@@ -15,8 +15,6 @@ import type {UILanguage, VoiceId} from '../types';
 interface AudioPlayerBarProps {
   visible: boolean;
   title: string;
-  audioLang: 'en' | 'yo';
-  onAudioLangChange: (lang: 'en' | 'yo') => void;
   voice: VoiceId;
   onVoiceChange: (voice: VoiceId) => void;
   isPlaying: boolean;
@@ -32,15 +30,11 @@ interface AudioPlayerBarProps {
   onClose: () => void;
   uiLanguage: UILanguage;
   progressPct: number;
-  showYorubaPackButton?: boolean;
-  onInstallYorubaVoice?: () => void;
 }
 
 export function AudioPlayerBar({
   visible,
   title,
-  audioLang,
-  onAudioLangChange,
   voice,
   onVoiceChange,
   isPlaying,
@@ -56,8 +50,6 @@ export function AudioPlayerBar({
   onClose,
   uiLanguage,
   progressPct,
-  showYorubaPackButton,
-  onInstallYorubaVoice,
 }: AudioPlayerBarProps) {
   if (!visible) return null;
   const t = UI_STRINGS[uiLanguage];
@@ -93,7 +85,7 @@ export function AudioPlayerBar({
                 <p className="truncate text-sm font-semibold text-ink">{title}</p>
               </div>
               <p className="truncate text-[11px] text-ink-muted">
-                {audioLang === 'yo' ? 'Yorùbá' : 'English'} · {voice} · {audioSourceLabel}
+                English (KJV) · {voice} · {audioSourceLabel}
               </p>
             </div>
             <button
@@ -107,27 +99,10 @@ export function AudioPlayerBar({
           </div>
 
           <div className="mt-3 flex items-center justify-between gap-2">
-            {/* Language toggle */}
-            <div className="flex rounded-lg bg-surface-subtle p-0.5">
-              <button
-                type="button"
-                onClick={() => onAudioLangChange('en')}
-                className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
-                  audioLang === 'en' ? 'bg-surface text-ink shadow-xs' : 'text-ink-muted'
-                }`}
-              >
-                EN
-              </button>
-              <button
-                type="button"
-                onClick={() => onAudioLangChange('yo')}
-                className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
-                  audioLang === 'yo' ? 'bg-surface text-ink shadow-xs' : 'text-ink-muted'
-                }`}
-              >
-                YO
-              </button>
-            </div>
+            {/* Language label */}
+            <span className="rounded-lg bg-surface-subtle px-2.5 py-1 text-[11px] font-semibold text-ink-muted">
+              KJV
+            </span>
 
             {/* Playback Controls */}
             <div className="flex items-center gap-1">
@@ -207,18 +182,6 @@ export function AudioPlayerBar({
               </button>
             ))}
           </div>
-
-          {showYorubaPackButton && onInstallYorubaVoice && (
-            <button
-              type="button"
-              onClick={onInstallYorubaVoice}
-              className="mt-2 w-full rounded-lg bg-surface-subtle px-2.5 py-1.5 text-center text-[11px] font-medium text-accent transition-colors hover:opacity-90"
-            >
-              {uiLanguage === 'yo'
-                ? 'Gba ohùn Yorùbá ọ̀fẹ́ lórí Android →'
-                : 'Download free Android Yorùbá voice pack →'}
-            </button>
-          )}
         </div>
       </div>
     </div>

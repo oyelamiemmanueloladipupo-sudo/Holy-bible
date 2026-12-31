@@ -102,7 +102,6 @@ export interface ReaderSettings {
   lineSpacing: LineSpacing;
   showVerseNumbers: boolean;
   voiceEn: VoiceId;
-  voiceYo: VoiceId;
   playbackSpeed: number; // 0.75, 1, 1.25, 1.5
   notifications: NotificationSettings;
 }

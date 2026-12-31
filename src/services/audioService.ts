@@ -12,7 +12,6 @@ interface NativeTTSPlugin {
   }): Promise<void>;
   stop(): Promise<void>;
   getSupportedLanguages?: () => Promise<{languages: string[]}>;
-  openInstall?: () => Promise<void>;
 }
 
 interface CapacitorGlobal {
@@ -34,11 +33,10 @@ let activeSpeechRunId = 0;
 let activeFetchAbort: AbortController | null = null;
 let cachedWebVoices: SpeechSynthesisVoice[] = [];
 let supportedNativeLangs: string[] | null = null;
-let nativeYorubaUnavailable = false;
 let voicesPrewarmed = false;
 let serverTtsCooldownUntil = 0;
 
-// Optional API base URL so standalone Capacitor APK builds can use neural Yorùbá/English TTS when online
+// Optional API base URL so standalone Capacitor APK builds can use cloud English TTS when online
 const API_BASE = (() => {
   try {
     const envUrl = (import.meta as {env?: Record<string, string | undefined>}).env
@@ -65,10 +63,6 @@ function getNativeTTS(): NativeTTSPlugin | null {
   return null;
 }
 
-/**
- * Queries installed Android TTS languages once and caches the list so Yorùbá and English
- * pick the best voice immediately without trial-and-error delays or crashes.
- */
 async function getNativeSupportedLanguages(): Promise<string[]> {
   if (supportedNativeLangs !== null) return supportedNativeLangs;
   const nativeTTS = getNativeTTS();
@@ -88,47 +82,8 @@ async function getNativeSupportedLanguages(): Promise<string[]> {
 }
 
 /**
- * Opens Android's built-in Text-to-Speech voice data installer so users can download
- * the free Yorùbá voice pack if their phone doesn't have it yet.
- */
-export async function openAndroidTtsSettings(): Promise<boolean> {
-  const nativeTTS = getNativeTTS();
-  if (!nativeTTS || typeof nativeTTS.openInstall !== 'function') return false;
-  try {
-    await nativeTTS.openInstall();
-    // Reset cached language detection so next playback picks up newly downloaded voices
-    supportedNativeLangs = null;
-    nativeYorubaUnavailable = false;
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export function canOpenNativeVoiceSettings(): boolean {
-  const nativeTTS = getNativeTTS();
-  return Boolean(nativeTTS && typeof nativeTTS.openInstall === 'function');
-}
-
-/**
- * Converts Yorùbá diacritics into smooth English-readable phonetics ONLY when falling back
- * to an English-only Android/browser TTS engine (never used when true Yorùbá TTS is active).
- */
-export function yorubaToPhoneticSpeech(text: string): string {
-  return text
-    .normalize('NFC')
-    .replace(/Ṣ/g, 'Sh')
-    .replace(/ṣ/g, 'sh')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/["“”]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-/**
  * Pre-warms browser/WebView and native Android TTS voices on app startup so the first
- * tap on Listen (English or Yorùbá) starts right away.
+ * tap on Listen starts right away.
  */
 export function prewarmSpeechEngine() {
   if (voicesPrewarmed || typeof window === 'undefined') return;
@@ -155,13 +110,8 @@ export function prewarmSpeechEngine() {
   }
 }
 
-export function buildAudioKey(
-  bookId: string,
-  chapter: number,
-  language: 'en' | 'yo',
-  voice: VoiceId
-): string {
-  return `${bookId}:${chapter}:${language}:${voice}`;
+export function buildAudioKey(bookId: string, chapter: number, voice: VoiceId): string {
+  return `${bookId}:${chapter}:en:${voice}`;
 }
 
 function rememberClip(key: string, clip: AudioClip) {
@@ -202,7 +152,6 @@ async function fetchServerTtsChunk(params: {
   key: string;
   bookId: string;
   chapter: number;
-  language: 'en' | 'yo';
   voice: VoiceId;
   text: string;
   signal?: AbortSignal;
@@ -231,7 +180,6 @@ async function fetchServerTtsChunk(params: {
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
           text: params.text,
-          language: params.language,
           voice: params.voice,
         }),
         signal: timeoutController.signal,
@@ -278,7 +226,7 @@ async function fetchServerTtsChunk(params: {
       key: params.key,
       bookId: params.bookId,
       chapter: params.chapter,
-      language: params.language,
+      language: 'en',
       voice: params.voice,
       audioBase64: clip.audioBase64,
       mimeType: clip.mimeType,
@@ -353,14 +301,9 @@ export function base64ToBlobUrl(base64: string, mimeType: string): string | null
   }
 }
 
-/**
- * Progressive audio loader: fetches a small opening chunk first so playback starts
- * rapidly, and prefetches the next chunk in the background while the current chunk plays.
- */
 export async function fetchOrGetAudioStreamPlan(params: {
   bookId: string;
   chapter: number;
-  language: 'en' | 'yo';
   voice: VoiceId;
   text: string;
 }): Promise<{
@@ -377,7 +320,7 @@ export async function fetchOrGetAudioStreamPlan(params: {
   const abortController = new AbortController();
   activeFetchAbort = abortController;
 
-  const baseKey = buildAudioKey(params.bookId, params.chapter, params.language, params.voice);
+  const baseKey = buildAudioKey(params.bookId, params.chapter, params.voice);
 
   const cachedFull = await getClipFromCaches(baseKey);
   if (cachedFull) {
@@ -412,7 +355,6 @@ export async function fetchOrGetAudioStreamPlan(params: {
       key: baseKey,
       bookId: params.bookId,
       chapter: params.chapter,
-      language: params.language,
       voice: params.voice,
       text: chunkText,
       signal: signal || abortController.signal,
@@ -479,12 +421,10 @@ async function getVoicesFast(timeoutMs = 150): Promise<SpeechSynthesisVoice[]> {
 
 export async function speakWithNativeOrDevice(opts: {
   text: string;
-  language: 'en' | 'yo';
   rate: number;
   onProgress?: (pct: number) => void;
   onEnd?: () => void;
   onSource?: (label: string) => void;
-  onMissingYorubaPack?: (missing: boolean) => void;
 }): Promise<boolean> {
   const runId = ++activeSpeechRunId;
   stopSpeechEnginesOnly();
@@ -503,45 +443,19 @@ export async function speakWithNativeOrDevice(opts: {
     const supported = await getNativeSupportedLanguages();
     if (runId !== activeSpeechRunId) return false;
 
-    const nativeYoTag =
-      !nativeYorubaUnavailable && supported.length > 0
-        ? findBestLangTag(supported, ['yo-NG', 'yo'])
-        : !nativeYorubaUnavailable
-          ? 'yo-NG'
-          : null;
-
-    const nativeEnNgTag = supported.length > 0 ? findBestLangTag(supported, ['en-NG']) : null;
-    const nativeEnTag =
+    let activeLang =
       (supported.length > 0
-        ? findBestLangTag(supported, ['en-GB', 'en-US', 'en'])
+        ? findBestLangTag(supported, ['en-GB', 'en-US', 'en-NG', 'en'])
         : 'en-GB') || 'en-US';
 
-    let activeLang =
-      opts.language === 'yo'
-        ? nativeYoTag || nativeEnNgTag || nativeEnTag
-        : nativeEnTag;
-    let usingPhoneticFallback = opts.language === 'yo' && !nativeYoTag;
-
-    opts.onMissingYorubaPack?.(usingPhoneticFallback);
-    opts.onSource?.(
-      opts.language === 'yo'
-        ? usingPhoneticFallback
-          ? nativeEnNgTag
-            ? 'Android NG voice (YO)'
-            : 'Android voice (YO fallback)'
-          : 'Android Yorùbá voice'
-        : 'Android voice'
-    );
+    opts.onSource?.('Android voice');
 
     (async () => {
       for (let i = 0; i < chunks.length; i++) {
         if (runId !== activeSpeechRunId) return;
-        const spokenText = usingPhoneticFallback
-          ? yorubaToPhoneticSpeech(chunks[i])
-          : chunks[i];
         try {
           await nativeTTS.speak({
-            text: spokenText,
+            text: chunks[i],
             lang: activeLang,
             rate: clampedRate,
             pitch: 1.0,
@@ -550,15 +464,7 @@ export async function speakWithNativeOrDevice(opts: {
           });
         } catch {
           if (runId !== activeSpeechRunId) return;
-          if (opts.language === 'yo' && activeLang.toLowerCase().startsWith('yo')) {
-            nativeYorubaUnavailable = true;
-            usingPhoneticFallback = true;
-            activeLang = nativeEnNgTag || nativeEnTag;
-            opts.onMissingYorubaPack?.(true);
-            opts.onSource?.(
-              nativeEnNgTag ? 'Android NG voice (YO)' : 'Android voice (YO fallback)'
-            );
-          } else if (activeLang !== 'en-US') {
+          if (activeLang !== 'en-US') {
             activeLang = 'en-US';
           } else {
             if (i === 0) {
@@ -571,9 +477,7 @@ export async function speakWithNativeOrDevice(opts: {
 
           try {
             await nativeTTS.speak({
-              text: usingPhoneticFallback
-                ? yorubaToPhoneticSpeech(chunks[i])
-                : chunks[i],
+              text: chunks[i],
               lang: activeLang,
               rate: clampedRate,
               pitch: 1.0,
@@ -609,28 +513,13 @@ export async function speakWithNativeOrDevice(opts: {
   const voices = await getVoicesFast(150);
   if (runId !== activeSpeechRunId) return false;
 
-  const yorubaVoice = voices.find((v) => v.lang.toLowerCase().startsWith('yo'));
-  const enNgVoice = voices.find((v) => v.lang.toLowerCase().replace('_', '-').startsWith('en-ng'));
-  const enVoice =
+  const preferredVoice =
     voices.find((v) => v.lang.toLowerCase().startsWith('en-gb')) ||
     voices.find((v) => v.lang.toLowerCase().startsWith('en-us')) ||
     voices.find((v) => v.lang.toLowerCase().startsWith('en')) ||
     voices[0];
 
-  const preferredVoice =
-    opts.language === 'yo' ? yorubaVoice || enNgVoice || enVoice : enVoice;
-  const usingPhoneticFallback = opts.language === 'yo' && !yorubaVoice;
-
-  opts.onMissingYorubaPack?.(false);
-  opts.onSource?.(
-    opts.language === 'yo'
-      ? yorubaVoice
-        ? 'Device Yorùbá voice'
-        : enNgVoice
-          ? 'Device NG voice (YO)'
-          : 'Device voice (YO)'
-      : 'Device voice'
-  );
+  opts.onSource?.('Device voice');
 
   const speakChunk = (index: number, useExplicitVoice: boolean) => {
     if (runId !== activeSpeechRunId) return;
@@ -641,13 +530,8 @@ export async function speakWithNativeOrDevice(opts: {
     }
 
     try {
-      const utterance = new SpeechSynthesisUtterance(
-        usingPhoneticFallback ? yorubaToPhoneticSpeech(chunks[index]) : chunks[index]
-      );
-      utterance.lang =
-        opts.language === 'yo' && yorubaVoice
-          ? 'yo-NG'
-          : preferredVoice?.lang || 'en-GB';
+      const utterance = new SpeechSynthesisUtterance(chunks[index]);
+      utterance.lang = preferredVoice?.lang || 'en-GB';
       utterance.rate = clampedRate;
       if (useExplicitVoice && preferredVoice) {
         utterance.voice = preferredVoice;

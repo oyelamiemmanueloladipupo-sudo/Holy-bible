@@ -209,16 +209,15 @@ function isRateLimitError(err: unknown): boolean {
   return text.includes('429') || text.includes('rate limit') || text.includes('too_many_requests');
 }
 
-// High-quality audio narration for English & Yorùbá chapters/verses using gemini-3.8-flash-lite-tts
+// High-quality audio narration for English KJV chapters/verses using gemini-3.8-flash-lite-tts
 app.post('/api/tts', async (req, res) => {
   if (!process.env.GEMINI_API_KEY) {
     res.json({fallback: true, reason: 'unavailable'});
     return;
   }
 
-  const {text, language, voice} = req.body as {
+  const {text, voice} = req.body as {
     text?: string;
-    language?: 'en' | 'yo';
     voice?: string;
   };
 
@@ -232,9 +231,8 @@ app.post('/api/tts', async (req, res) => {
     return;
   }
 
-  const chosenLang = language === 'yo' ? 'yo' : 'en';
   const chosenVoice = voice && ALLOWED_VOICES.has(voice) ? voice : 'Kore';
-  const cacheKey = `${chosenLang}:${chosenVoice}:${cleanText}`;
+  const cacheKey = `en:${chosenVoice}:${cleanText}`;
 
   const cached = ttsCache.get(cacheKey);
   if (cached) {
@@ -242,7 +240,7 @@ app.post('/api/tts', async (req, res) => {
       audioBase64: cached.audioBase64,
       mimeType: cached.mimeType,
       voice: chosenVoice,
-      language: chosenLang,
+      language: 'en',
       cached: true,
     });
     return;
@@ -258,11 +256,6 @@ app.post('/api/tts', async (req, res) => {
     return;
   }
 
-  const stylePrompt =
-    chosenLang === 'yo'
-      ? 'Reverent Yorùbá Bible narrator, clear tones, natural pacing.'
-      : 'Reverent KJV Bible narrator, warm tone, clear pacing.';
-
   try {
     const interaction = await audioAi.interactions.create({
       model: 'gemini-3.8-flash-lite-tts',
@@ -273,7 +266,7 @@ app.post('/api/tts', async (req, res) => {
           annotations: [
             {
               type: 'speech_metadata',
-              style: stylePrompt,
+              style: 'Reverent KJV Bible narrator, warm tone, clear pacing.',
             },
           ],
         },
@@ -282,7 +275,7 @@ app.post('/api/tts', async (req, res) => {
       generation_config: {
         speech_config: [
           {
-            language: chosenLang === 'yo' ? 'yo-NG' : 'en-US',
+            language: 'en-US',
             voice: chosenVoice,
           },
         ],
@@ -307,7 +300,7 @@ app.post('/api/tts', async (req, res) => {
       audioBase64: audio.data,
       mimeType,
       voice: chosenVoice,
-      language: chosenLang,
+      language: 'en',
     });
   } catch (err) {
     if (isRateLimitError(err)) {

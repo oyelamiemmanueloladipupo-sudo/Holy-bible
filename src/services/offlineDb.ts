@@ -9,7 +9,7 @@ export interface CachedAudioEntry {
   key: string; // `${bookId}:${chapter}:${lang}:${voice}`
   bookId: string;
   chapter: number;
-  language: 'en' | 'yo';
+  language: 'en';
   voice: string;
   audioBase64: string;
   mimeType: string;
