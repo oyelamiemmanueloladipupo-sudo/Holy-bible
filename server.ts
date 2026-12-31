@@ -15,6 +15,18 @@ const PORT = Number(process.env.PORT) || 3000;
 
 app.use(express.json({limit: '2mb'}));
 
+// Allow Capacitor Android WebView and cross-origin API calls for /api/tts
+app.use('/api', (req, res, next) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') {
+    res.sendStatus(204);
+    return;
+  }
+  next();
+});
+
 // Shared Gemini client for text/translation tasks
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
@@ -184,10 +196,23 @@ app.post('/api/bible/translate-yo', async (req, res) => {
   }
 });
 
+// Bounded in-memory TTS cache for instant repeat playback across sessions
+const ttsCache = new Map<string, {audioBase64: string; mimeType: string}>();
+const MAX_TTS_CACHE_ENTRIES = 80;
+let ttsCooldownUntil = 0;
+
+function isRateLimitError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as {status?: number; code?: string; message?: string; body?: string};
+  if (e.status === 429 || e.code === 'too_many_requests') return true;
+  const text = `${e.message || ''} ${e.body || ''}`.toLowerCase();
+  return text.includes('429') || text.includes('rate limit') || text.includes('too_many_requests');
+}
+
 // High-quality audio narration for English & Yorùbá chapters/verses using gemini-3.8-flash-lite-tts
 app.post('/api/tts', async (req, res) => {
   if (!process.env.GEMINI_API_KEY) {
-    res.status(503).json({error: 'Audio voice service is unavailable right now.'});
+    res.json({fallback: true, reason: 'unavailable'});
     return;
   }
 
@@ -209,11 +234,34 @@ app.post('/api/tts', async (req, res) => {
 
   const chosenLang = language === 'yo' ? 'yo' : 'en';
   const chosenVoice = voice && ALLOWED_VOICES.has(voice) ? voice : 'Kore';
+  const cacheKey = `${chosenLang}:${chosenVoice}:${cleanText}`;
+
+  const cached = ttsCache.get(cacheKey);
+  if (cached) {
+    res.json({
+      audioBase64: cached.audioBase64,
+      mimeType: cached.mimeType,
+      voice: chosenVoice,
+      language: chosenLang,
+      cached: true,
+    });
+    return;
+  }
+
+  // Short-circuit immediately during rate-limit cooldown so clients fall back to device voice in <5ms
+  if (Date.now() < ttsCooldownUntil) {
+    res.json({
+      fallback: true,
+      reason: 'quota',
+      retryAfterMs: ttsCooldownUntil - Date.now(),
+    });
+    return;
+  }
 
   const stylePrompt =
     chosenLang === 'yo'
-      ? 'Calm, reverent Yorùbá scripture narrator with clear tonal pronunciation, gentle pacing, and natural pauses at punctuation. Read the Yorùbá text accurately.'
-      : 'Calm, reverent King James Bible narrator with warm resonance, clear enunciation, gentle unhurried pacing, and natural pauses at verse boundaries.';
+      ? 'Reverent Yorùbá Bible narrator, clear tones, natural pacing.'
+      : 'Reverent KJV Bible narrator, warm tone, clear pacing.';
 
   try {
     const interaction = await audioAi.interactions.create({
@@ -244,20 +292,38 @@ app.post('/api/tts', async (req, res) => {
 
     const audio = interaction.output_audio;
     if (!audio?.data) {
-      res.status(502).json({error: 'Voice generation returned no audio data.'});
+      res.json({fallback: true, reason: 'empty'});
       return;
     }
 
+    const mimeType = audio.mime_type || 'audio/wav';
+    if (ttsCache.size >= MAX_TTS_CACHE_ENTRIES) {
+      const oldestKey = ttsCache.keys().next().value;
+      if (oldestKey) ttsCache.delete(oldestKey);
+    }
+    ttsCache.set(cacheKey, {audioBase64: audio.data, mimeType});
+
     res.json({
       audioBase64: audio.data,
-      mimeType: audio.mime_type || 'audio/wav',
+      mimeType,
       voice: chosenVoice,
       language: chosenLang,
     });
   } catch (err) {
-    console.error('TTS error:', err);
-    res.status(502).json({
-      error: 'Unable to synthesize audio right now. Falling back to device voice.',
+    if (isRateLimitError(err)) {
+      const cooldownMs = 15 * 60 * 1000;
+      ttsCooldownUntil = Date.now() + cooldownMs;
+      res.json({
+        fallback: true,
+        reason: 'quota',
+        retryAfterMs: cooldownMs,
+      });
+      return;
+    }
+    console.warn('TTS unavailable, falling back to device voice.');
+    res.json({
+      fallback: true,
+      reason: 'error',
     });
   }
 });

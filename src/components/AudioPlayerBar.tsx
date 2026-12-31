@@ -32,6 +32,8 @@ interface AudioPlayerBarProps {
   onClose: () => void;
   uiLanguage: UILanguage;
   progressPct: number;
+  showYorubaPackButton?: boolean;
+  onInstallYorubaVoice?: () => void;
 }
 
 export function AudioPlayerBar({
@@ -54,6 +56,8 @@ export function AudioPlayerBar({
   onClose,
   uiLanguage,
   progressPct,
+  showYorubaPackButton,
+  onInstallYorubaVoice,
 }: AudioPlayerBarProps) {
   if (!visible) return null;
   const t = UI_STRINGS[uiLanguage];
@@ -203,6 +207,18 @@ export function AudioPlayerBar({
               </button>
             ))}
           </div>
+
+          {showYorubaPackButton && onInstallYorubaVoice && (
+            <button
+              type="button"
+              onClick={onInstallYorubaVoice}
+              className="mt-2 w-full rounded-lg bg-surface-subtle px-2.5 py-1.5 text-center text-[11px] font-medium text-accent transition-colors hover:opacity-90"
+            >
+              {uiLanguage === 'yo'
+                ? 'Gba ohùn Yorùbá ọ̀fẹ́ lórí Android →'
+                : 'Download free Android Yorùbá voice pack →'}
+            </button>
+          )}
         </div>
       </div>
     </div>

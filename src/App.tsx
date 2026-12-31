@@ -7,7 +7,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
-  Download,
   HardDrive,
   Highlighter,
   LayoutGrid,
@@ -33,15 +32,21 @@ import {WidgetsView} from './components/WidgetsView';
 import {getBookById} from './data/books';
 import {getDailyVerse} from './data/bundledChapters';
 import {UI_STRINGS} from './data/i18n';
-import {useOnlineStatus, usePWAInstall} from './hooks/usePWAInstall';
+import {useOnlineStatus} from './hooks/usePWAInstall';
 import {
-  fetchOrGetAudioBlobUrl,
-  speakWithDeviceFallback,
+  canOpenNativeVoiceSettings,
+  fetchOrGetAudioStreamPlan,
+  openAndroidTtsSettings,
+  prewarmSpeechEngine,
+  speakWithNativeOrDevice,
   stopDeviceSpeech,
 } from './services/audioService';
 import {
   getAllOfflineChapterList,
+  getInstantChapter,
   loadChapter,
+  prefetchBook,
+  prewarmFullKjvSearch,
   translateChapterToYoruba,
 } from './services/bibleService';
 import type {
@@ -83,14 +88,26 @@ function loadJsonStorage<T>(key: string, fallback: T): T {
   }
 }
 
+function readStorageString(key: string, fallback: string): string {
+  try {
+    return localStorage.getItem(key) || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export default function App() {
   const isOnline = useOnlineStatus();
-  const {isInstallable, isInstalled, install} = usePWAInstall();
 
   const [tab, setTab] = useState<AppTab>(() => {
-    const params = new URLSearchParams(window.location.search);
-    const t = params.get('tab');
-    if (t === 'plans' || t === 'quiz' || t === 'search' || t === 'widgets' || t === 'offline') return t;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const t = params.get('tab');
+      if (t === 'plans' || t === 'quiz' || t === 'search' || t === 'widgets' || t === 'offline')
+        return t;
+    } catch {
+      // ignore
+    }
     return 'read';
   });
 
@@ -100,12 +117,17 @@ export default function App() {
   }));
 
   const [bookId, setBookId] = useState<string>(() =>
-    localStorage.getItem('bibeli_last_book') || 'psalms'
+    readStorageString('bibeli_last_book', 'psalms')
   );
-  const [chapterNum, setChapterNum] = useState<number>(() =>
-    Number(localStorage.getItem('bibeli_last_chapter')) || 23
-  );
-  const [chapterData, setChapterData] = useState<ChapterData | null>(null);
+  const [chapterNum, setChapterNum] = useState<number>(() => {
+    const parsed = Number(readStorageString('bibeli_last_chapter', '23'));
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 23;
+  });
+  const [chapterData, setChapterData] = useState<ChapterData | null>(() => {
+    const savedBook = readStorageString('bibeli_last_book', 'psalms');
+    const savedCh = Number(readStorageString('bibeli_last_chapter', '23'));
+    return getInstantChapter(savedBook, Number.isFinite(savedCh) && savedCh > 0 ? savedCh : 23);
+  });
   const [isLoadingChapter, setIsLoadingChapter] = useState(false);
   const [chapterError, setChapterError] = useState<string | null>(null);
   const [isTranslatingYo, setIsTranslatingYo] = useState(false);
@@ -140,6 +162,7 @@ export default function App() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const blobUrlRef = useRef<string | null>(null);
   const sleepTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const playTokenRef = useRef(0);
   const [playerVisible, setPlayerVisible] = useState(false);
   const [audioTitle, setAudioTitle] = useState('');
   const [audioLang, setAudioLang] = useState<'en' | 'yo'>('en');
@@ -149,6 +172,7 @@ export default function App() {
   const [audioSourceLabel, setAudioSourceLabel] = useState('Studio Voice');
   const [sleepMinutes, setSleepMinutes] = useState<number | null>(null);
   const [usingFallbackSpeech, setUsingFallbackSpeech] = useState(false);
+  const [missingYorubaPack, setMissingYorubaPack] = useState(false);
 
   const t = UI_STRINGS[settings.uiLanguage];
   const dailyVerse = useMemo(() => getDailyVerse(), []);
@@ -211,29 +235,57 @@ export default function App() {
         localStorage.setItem('bibeli_last_chapter', String(targetChapter));
       } catch {}
 
+      const instant = getInstantChapter(targetBookId, targetChapter);
+      if (instant) {
+        setChapterData(instant);
+        setIsLoadingChapter(false);
+        // Silently prefetch entire book so Prev/Next inside this book is instantaneous
+        prefetchBook(targetBookId);
+        if (verseToFocus) {
+          setTimeout(() => {
+            const el = document.getElementById(`verse-${verseToFocus}`);
+            if (el) el.scrollIntoView({behavior: 'smooth', block: 'center'});
+          }, 80);
+        } else {
+          window.scrollTo({top: 0, behavior: 'auto'});
+        }
+        return instant;
+      }
+
       setIsLoadingChapter(true);
       const {data, error} = await loadChapter(targetBookId, targetChapter);
       setChapterData(data);
       setChapterError(error);
       setIsLoadingChapter(false);
       refreshCachedKeys();
+      prefetchBook(targetBookId);
 
       if (verseToFocus) {
         setTimeout(() => {
           const el = document.getElementById(`verse-${verseToFocus}`);
           if (el) el.scrollIntoView({behavior: 'smooth', block: 'center'});
-        }, 160);
+        }, 80);
       } else {
-        window.scrollTo({top: 0, behavior: 'smooth'});
+        window.scrollTo({top: 0, behavior: 'auto'});
       }
+      return data;
     },
     [refreshCachedKeys]
   );
 
   useEffect(() => {
+    prewarmSpeechEngine();
+    prefetchBook(bookId);
     openChapter(bookId, chapterNum);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Pre-warm full Bible search index only when the user opens the Search tab
+  useEffect(() => {
+    if (tab === 'search') {
+      prewarmFullKjvSearch();
+    }
+  }, [tab]);
 
   // Update settings helper
   const updateSettings = (partial: Partial<ReaderSettings>) => {
@@ -248,13 +300,13 @@ export default function App() {
   };
 
   // Navigate previous/next chapter
-  const goPrevChapter = () => {
-    if (!currentBook) return;
-    if (chapterNum > 1) openChapter(bookId, chapterNum - 1);
+  const goPrevChapter = async (): Promise<ChapterData | null> => {
+    if (!currentBook || chapterNum <= 1) return null;
+    return openChapter(bookId, chapterNum - 1);
   };
-  const goNextChapter = () => {
-    if (!currentBook) return;
-    if (chapterNum < currentBook.chapters) openChapter(bookId, chapterNum + 1);
+  const goNextChapter = async (): Promise<ChapterData | null> => {
+    if (!currentBook || chapterNum >= currentBook.chapters) return null;
+    return openChapter(bookId, chapterNum + 1);
   };
 
   // Translate current chapter to Yorùbá on demand
@@ -274,6 +326,7 @@ export default function App() {
 
   // Audio playback cleanup helper
   const stopAudio = useCallback(() => {
+    playTokenRef.current += 1;
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
@@ -283,12 +336,13 @@ export default function App() {
       blobUrlRef.current = null;
     }
     stopDeviceSpeech();
+    setIsAudioLoading(false);
     setIsAudioPlaying(false);
     setUsingFallbackSpeech(false);
     setAudioProgress(0);
   }, []);
 
-  // Play text in chosen language & voice
+  // Play text in chosen language & voice with fast progressive start
   const playScriptureAudio = useCallback(
     async (opts: {
       text: string;
@@ -299,6 +353,7 @@ export default function App() {
       voiceOverride?: VoiceId;
     }) => {
       stopAudio();
+      const token = playTokenRef.current;
       setPlayerVisible(true);
       setAudioTitle(opts.title);
       setAudioLang(opts.lang);
@@ -308,7 +363,7 @@ export default function App() {
       const chosenVoice =
         opts.voiceOverride || (opts.lang === 'yo' ? settings.voiceYo : settings.voiceEn);
 
-      const result = await fetchOrGetAudioBlobUrl({
+      const plan = await fetchOrGetAudioStreamPlan({
         bookId: opts.cacheBookId,
         chapter: opts.cacheChapter,
         language: opts.lang,
@@ -316,42 +371,157 @@ export default function App() {
         text: opts.text,
       });
 
+      if (token !== playTokenRef.current) return;
       setIsAudioLoading(false);
 
-      if (result.url) {
-        blobUrlRef.current = result.url;
-        setAudioSourceLabel(result.source === 'cache' ? 'Offline audio' : 'HD Voice');
+      if (plan.firstResult.url) {
         if (!audioRef.current) {
-          audioRef.current = new Audio();
+          try {
+            audioRef.current = new Audio();
+          } catch {
+            audioRef.current = null;
+          }
         }
         const audio = audioRef.current;
-        audio.src = result.url;
-        audio.playbackRate = settings.playbackSpeed;
-        audio.ontimeupdate = () => {
-          if (audio.duration > 0) {
-            setAudioProgress((audio.currentTime / audio.duration) * 100);
+        if (!audio) {
+          setAudioSourceLabel('Device voice');
+          setUsingFallbackSpeech(true);
+          setIsAudioPlaying(true);
+          await speakWithNativeOrDevice({
+            text: opts.text,
+            language: opts.lang,
+            rate: settings.playbackSpeed,
+            onSource: (label) => {
+              if (token === playTokenRef.current) setAudioSourceLabel(label);
+            },
+            onProgress: (pct) => {
+              if (token === playTokenRef.current) setAudioProgress(pct);
+            },
+            onEnd: () => {
+              if (token === playTokenRef.current) setIsAudioPlaying(false);
+            },
+            onMissingYorubaPack: (missing) => {
+              if (token === playTokenRef.current) setMissingYorubaPack(missing);
+            },
+          });
+          return;
+        }
+        const totalChunks = plan.chunks.length;
+        let nextPrefetch: Promise<{
+          url: string | null;
+          source: 'cache' | 'server' | 'fallback';
+        }> | null = null;
+
+        const playChunk = async (
+          index: number,
+          readyResult: {url: string | null; source: 'cache' | 'server' | 'fallback'}
+        ) => {
+          if (token !== playTokenRef.current) return;
+
+          if (!readyResult.url) {
+            // Fall back seamlessly to native/device voice for the remaining text
+            const remaining = plan.chunks.slice(index).join(' ');
+            if (!remaining.trim()) {
+              setIsAudioPlaying(false);
+              setAudioProgress(100);
+              return;
+            }
+            setUsingFallbackSpeech(true);
+            setIsAudioPlaying(true);
+            await speakWithNativeOrDevice({
+              text: remaining,
+              language: opts.lang,
+              rate: settings.playbackSpeed,
+              onSource: (label) => {
+                if (token === playTokenRef.current) setAudioSourceLabel(label);
+              },
+              onProgress: (pct) => {
+                if (token === playTokenRef.current) {
+                  const base = (index / totalChunks) * 100;
+                  setAudioProgress(base + (pct / 100) * (100 - base));
+                }
+              },
+              onEnd: () => {
+                if (token === playTokenRef.current) setIsAudioPlaying(false);
+              },
+            });
+            return;
+          }
+
+          if (blobUrlRef.current) {
+            URL.revokeObjectURL(blobUrlRef.current);
+          }
+          blobUrlRef.current = readyResult.url;
+          setAudioSourceLabel(readyResult.source === 'cache' ? 'Offline audio' : 'HD Voice');
+          audio.src = readyResult.url;
+          audio.playbackRate = settings.playbackSpeed;
+
+          // Prefetch the next chunk in the background while the current chunk plays
+          if (index + 1 < totalChunks) {
+            nextPrefetch = plan.fetchChunk(index + 1);
+          } else {
+            nextPrefetch = null;
+          }
+
+          audio.ontimeupdate = () => {
+            if (audio.duration > 0) {
+              const chunkPct = audio.currentTime / audio.duration;
+              setAudioProgress(((index + chunkPct) / totalChunks) * 100);
+            }
+          };
+          audio.onended = async () => {
+            if (token !== playTokenRef.current) return;
+            if (index + 1 < totalChunks) {
+              const upcoming = nextPrefetch
+                ? await nextPrefetch
+                : await plan.fetchChunk(index + 1);
+              playChunk(index + 1, upcoming);
+            } else {
+              setIsAudioPlaying(false);
+              setAudioProgress(100);
+            }
+          };
+
+          try {
+            await audio.play();
+            if (token === playTokenRef.current) {
+              setIsAudioPlaying(true);
+            }
+          } catch {
+            if (token === playTokenRef.current) {
+              // Fall back to device speech if autoplay/HTMLAudio fails
+              playChunk(index, {url: null, source: 'fallback'});
+            }
           }
         };
-        audio.onended = () => {
-          setIsAudioPlaying(false);
-          setAudioProgress(100);
-        };
-        try {
-          await audio.play();
-          setIsAudioPlaying(true);
-        } catch {
-          setIsAudioPlaying(false);
-        }
-      } else {
-        setAudioSourceLabel('Device voice');
-        setUsingFallbackSpeech(true);
-        const started = speakWithDeviceFallback(
-          opts.text,
-          opts.lang,
-          settings.playbackSpeed,
-          () => setIsAudioPlaying(false)
-        );
-        setIsAudioPlaying(started);
+
+        await playChunk(0, plan.firstResult);
+        return;
+      }
+
+      if (token !== playTokenRef.current) return;
+      setAudioSourceLabel('Device voice');
+      setUsingFallbackSpeech(true);
+      setIsAudioPlaying(true);
+      const started = await speakWithNativeOrDevice({
+        text: opts.text,
+        language: opts.lang,
+        rate: settings.playbackSpeed,
+        onSource: (label) => {
+          if (token === playTokenRef.current) setAudioSourceLabel(label);
+        },
+        onProgress: (pct) => {
+          if (token === playTokenRef.current) setAudioProgress(pct);
+        },
+        onEnd: () => {
+          if (token === playTokenRef.current) setIsAudioPlaying(false);
+        },
+        onMissingYorubaPack: (missing) => {
+          if (token === playTokenRef.current) setMissingYorubaPack(missing);
+        },
+      });
+      if (!started && token === playTokenRef.current) {
+        setIsAudioPlaying(false);
       }
     },
     [settings.playbackSpeed, settings.voiceEn, settings.voiceYo, stopAudio]
@@ -378,18 +548,23 @@ export default function App() {
     };
   }, [sleepMinutes, isAudioPlaying, stopAudio]);
 
-  const handlePlayCurrentChapter = (langOverride?: 'en' | 'yo', voiceOverride?: VoiceId) => {
-    if (!chapterData) return;
+  const handlePlayCurrentChapter = (
+    langOverride?: 'en' | 'yo',
+    voiceOverride?: VoiceId,
+    chapterOverride?: ChapterData | null
+  ) => {
+    const activeChapter = chapterOverride || chapterData;
+    if (!activeChapter) return;
     const targetLang: 'en' | 'yo' =
       langOverride || (settings.language === 'yo' ? 'yo' : 'en');
     const title =
       targetLang === 'yo'
-        ? `${chapterData.yoBookName} ${chapterData.chapter}`
-        : `${chapterData.bookName} ${chapterData.chapter}`;
-    const hasYo = chapterData.verses.some((v) => v.yo.trim().length > 0);
+        ? `${activeChapter.yoBookName} ${activeChapter.chapter}`
+        : `${activeChapter.bookName} ${activeChapter.chapter}`;
+    const hasYo = activeChapter.verses.some((v) => v.yo.trim().length > 0);
     const effectiveLang = targetLang === 'yo' && !hasYo ? 'en' : targetLang;
 
-    const text = chapterData.verses
+    const text = activeChapter.verses
       .map((v) => (effectiveLang === 'yo' ? v.yo : v.en))
       .filter(Boolean)
       .join(' ');
@@ -398,8 +573,8 @@ export default function App() {
       text: `${title}. ${text}`,
       lang: effectiveLang,
       title,
-      cacheBookId: chapterData.bookId,
-      cacheChapter: chapterData.chapter,
+      cacheBookId: activeChapter.bookId,
+      cacheChapter: activeChapter.chapter,
       voiceOverride,
     });
   };
@@ -623,25 +798,14 @@ export default function App() {
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
-            {!isInstalled && isInstallable ? (
-              <button
-                type="button"
-                onClick={install}
-                className="flex min-h-[38px] items-center gap-1.5 rounded-lg bg-accent px-4 py-1.5 text-xs font-medium text-accent-contrast whitespace-nowrap shrink-0 transition-opacity hover:opacity-90"
-              >
-                <Download className="h-3.5 w-3.5" />
-                {t.installApk}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setTab('offline')}
-                className="flex min-h-[38px] items-center gap-1.5 rounded-lg bg-accent px-4 py-1.5 text-xs font-medium text-accent-contrast whitespace-nowrap shrink-0 transition-opacity hover:opacity-90"
-              >
-                <Download className="h-3.5 w-3.5" />
-                {t.installApk}
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setShowSettings(true)}
+              aria-label={t.settings}
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-muted transition-colors hover:border-accent hover:text-ink"
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+            </button>
           </div>
         </div>
       </header>
@@ -1127,12 +1291,14 @@ export default function App() {
         audioSourceLabel={audioSourceLabel}
         onPlayToggle={handleAudioPlayToggle}
         onPrev={() => {
-          goPrevChapter();
-          setTimeout(() => handlePlayCurrentChapter(audioLang), 350);
+          goPrevChapter().then((nextData) => {
+            if (nextData) handlePlayCurrentChapter(audioLang, undefined, nextData);
+          });
         }}
         onNext={() => {
-          goNextChapter();
-          setTimeout(() => handlePlayCurrentChapter(audioLang), 350);
+          goNextChapter().then((nextData) => {
+            if (nextData) handlePlayCurrentChapter(audioLang, undefined, nextData);
+          });
         }}
         onClose={() => {
           stopAudio();
@@ -1140,6 +1306,12 @@ export default function App() {
         }}
         uiLanguage={settings.uiLanguage}
         progressPct={audioProgress}
+        showYorubaPackButton={
+          audioLang === 'yo' && missingYorubaPack && canOpenNativeVoiceSettings()
+        }
+        onInstallYorubaVoice={() => {
+          openAndroidTtsSettings().catch(() => {});
+        }}
       />
 
       {/* Mobile Bottom Thumb Navigation (<= 64px height) */}

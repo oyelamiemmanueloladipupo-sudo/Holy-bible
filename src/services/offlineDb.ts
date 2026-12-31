@@ -18,18 +18,27 @@ export interface CachedAudioEntry {
 
 function openDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains(STORE_CHAPTERS)) {
-        db.createObjectStore(STORE_CHAPTERS, {keyPath: 'key'});
-      }
-      if (!db.objectStoreNames.contains(STORE_AUDIO)) {
-        db.createObjectStore(STORE_AUDIO, {keyPath: 'key'});
-      }
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB unavailable'));
+      return;
+    }
+    try {
+      const request = indexedDB.open(DB_NAME, DB_VERSION);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains(STORE_CHAPTERS)) {
+          db.createObjectStore(STORE_CHAPTERS, {keyPath: 'key'});
+        }
+        if (!db.objectStoreNames.contains(STORE_AUDIO)) {
+          db.createObjectStore(STORE_AUDIO, {keyPath: 'key'});
+        }
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+      request.onblocked = () => reject(new Error('IndexedDB blocked'));
+    } catch (err) {
+      reject(err);
+    }
   });
 }
 

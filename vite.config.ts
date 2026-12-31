@@ -83,8 +83,22 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
-          maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+          maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
           runtimeCaching: [
+            {
+              urlPattern: /\/data\/(?:(?:kjv|yo)\.json|books(?:-yo)?\/[^/]+\.json)$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'full-bilingual-bible-cache',
+                expiration: {
+                  maxEntries: 160,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
@@ -114,7 +128,8 @@ export default defineConfig(() => {
               },
             },
             {
-              urlPattern: ({url}) => url.pathname.startsWith('/api/bible/'),
+              urlPattern: ({url}) =>
+                url.pathname.startsWith('/api/bible/') || url.hostname === 'bible-api.com',
               handler: 'StaleWhileRevalidate',
               options: {
                 cacheName: 'bible-chapters-api-cache',

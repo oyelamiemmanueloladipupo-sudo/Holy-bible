@@ -90,16 +90,22 @@ jobs:
             exit 1
           fi
 
-          echo "Web application built successfully."
+          test -f dist/data/kjv.json || (echo "ERROR: dist/data/kjv.json missing!" && exit 1)
+          test -f dist/data/yo.json || (echo "ERROR: dist/data/yo.json missing!" && exit 1)
+          test -f dist/data/books/psalms.json || (echo "ERROR: dist/data/books/psalms.json missing!" && exit 1)
+          test -f dist/data/books-yo/psalms.json || (echo "ERROR: dist/data/books-yo/psalms.json missing!" && exit 1)
+
+          echo "Web application & full English/Yoruba Bibles built successfully."
           du -sh dist
 
-      # 10. Install compatible Capacitor version
-      - name: Install Capacitor 6
+      # 10. Install compatible Capacitor version + native Android TTS plugin
+      - name: Install Capacitor 6 & Native Text-to-Speech
         run: |
           npm install --no-save --no-audit --no-fund \
             @capacitor/core@6 \
             @capacitor/cli@6 \
-            @capacitor/android@6
+            @capacitor/android@6 \
+            @capacitor-community/text-to-speech@5.1.0
 
       # 11. Configure Capacitor
       - name: Create Capacitor configuration
@@ -136,7 +142,27 @@ jobs:
 
           test -f android/gradlew
 
-          echo "Android project ready."
+          # Allow Android 11+ (API 30+) to discover Google/Samsung Text-to-Speech engines
+          node -e "
+          const fs = require('fs');
+          const p = 'android/app/src/main/AndroidManifest.xml';
+          let xml = fs.readFileSync(p, 'utf8');
+          if (!xml.includes('TTS_SERVICE')) {
+            xml = xml.replace(
+              '<application',
+              '<queries>\n        <intent>\n            <action android:name=\"android.intent.action.TTS_SERVICE\" />\n        </intent>\n    </queries>\n    <application'
+            );
+            fs.writeFileSync(p, xml);
+            console.log('Added TTS_SERVICE query to AndroidManifest.xml');
+          }
+          "
+
+          test -f android/app/src/main/assets/public/data/kjv.json || (echo "ERROR: kjv.json not synced!" && exit 1)
+          test -f android/app/src/main/assets/public/data/yo.json || (echo "ERROR: yo.json not synced!" && exit 1)
+          test -f android/app/src/main/assets/public/data/books/psalms.json || (echo "ERROR: KJV books not synced!" && exit 1)
+          test -f android/app/src/main/assets/public/data/books-yo/psalms.json || (echo "ERROR: Yoruba books not synced!" && exit 1)
+
+          echo "Android project ready with native TTS and full English/Yoruba Bibles."
 
       # 13. Generate launcher icons
       - name: Generate Android launcher icons
